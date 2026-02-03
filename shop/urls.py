@@ -17,4 +17,7 @@ urlpatterns = [
     path("checkout/", views.checkout_view, name="checkout"),
     path("order/<int:order_id>/success/", views.order_success_view, name="order_success"),
     path("seller/dashboard/", views.seller_dashboard_view, name="seller_dashboard"),
+    path("seller/order-item/<int:item_id>/accept/", views.order_item_accept_view, name="order_item_accept"),
+    path("seller/order-item/<int:item_id>/reject/", views.order_item_reject_view, name="order_item_reject"),
+
 ]

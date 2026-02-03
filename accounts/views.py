@@ -1,6 +1,6 @@
 """Auth views - Controller layer (MVC)."""
 from django.shortcuts import render, redirect
-from django.contrib.auth import login, logout, authenticate
+from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_http_methods
 from django.contrib import messages
@@ -14,16 +14,25 @@ from .decorators import seller_required
 def register_view(request):
     """Handle user registration with role selection."""
     if request.user.is_authenticated:
+        # If already logged in, redirect by role
+        if request.user.role == "seller":
+            return redirect("shop:seller_dashboard")
         return redirect("shop:home")
+
     if request.method == "POST":
         form = RegisterForm(request.POST)
         if form.is_valid():
             user = AuthService.register_user(form, request)
+
+            # Create seller profile if seller
             if user.role == "seller":
                 AuthService.get_or_create_seller_profile(user)
+                return redirect("shop:seller_dashboard")
+
             return redirect("shop:home")
     else:
         form = RegisterForm()
+
     return render(request, "accounts/register.html", {"form": form})
 
 
@@ -31,7 +40,11 @@ def register_view(request):
 def login_view(request):
     """Handle login - email or username authentication."""
     if request.user.is_authenticated:
+        # Redirect logged-in users by role
+        if request.user.role == "seller":
+            return redirect("shop:seller_dashboard")
         return redirect("shop:home")
+
     if request.method == "POST":
         form = LoginForm(request.POST)
         if form.is_valid():
@@ -42,10 +55,16 @@ def login_view(request):
             )
             if user:
                 login(request, user)
+
+                # ✅ Redirect based on role
+                if user.role == "seller":
+                    return redirect("shop:seller_dashboard")
                 return redirect("shop:home")
+
             form.add_error(None, "Invalid username/email or password")
     else:
         form = LoginForm()
+
     return render(request, "accounts/login.html", {"form": form})
 
 
@@ -63,6 +82,7 @@ def logout_view(request):
 def seller_profile_view(request):
     """Seller profile management - phone, address."""
     profile = AuthService.get_or_create_seller_profile(request.user)
+
     if request.method == "POST":
         form = SellerProfileForm(request.POST, instance=profile)
         if form.is_valid():
@@ -71,4 +91,5 @@ def seller_profile_view(request):
             return redirect("accounts:seller_profile")
     else:
         form = SellerProfileForm(instance=profile)
+
     return render(request, "accounts/seller_profile.html", {"form": form})

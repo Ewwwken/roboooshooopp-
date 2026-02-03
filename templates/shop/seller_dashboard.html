@@ -1,54 +1,168 @@
 {% extends "base.html" %}
 {% block title %}Seller Dashboard{% endblock %}
+
 {% block content %}
 <h2 class="mb-4">Seller Dashboard</h2>
+
 <div class="row">
-    <div class="col-md-6 mb-4">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0">My Products</h5>
-                <a href="{% url 'shop:product_create' %}" class="btn btn-sm btn-primary">Add Product</a>
-            </div>
-            <div class="card-body">
-                {% if products %}
-                <ul class="list-group list-group-flush">
-                    {% for p in products %}
-                    <li class="list-group-item d-flex justify-content-between align-items-center">
-                        <a href="{% url 'shop:product_detail' p.slug %}">{{ p.name }}</a>
-                        <span class="badge bg-secondary">Stock: {{ p.stock }}</span>
-                    </li>
-                    {% endfor %}
-                </ul>
-                {% else %}
-                <p class="text-muted mb-0">No products yet. <a href="{% url 'shop:product_create' %}">Add your first product</a></p>
-                {% endif %}
-            </div>
-        </div>
+  <!-- ===================== -->
+  <!-- My Products -->
+  <!-- ===================== -->
+  <div class="col-md-6 mb-4">
+    <div class="card shadow-sm">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">My Products</h5>
+        <a href="{% url 'shop:product_create' %}" class="btn btn-sm btn-primary">Add Product</a>
+      </div>
+
+      <div class="card-body">
+        {% if products %}
+          <ul class="list-group list-group-flush">
+            {% for p in products %}
+              <li class="list-group-item d-flex justify-content-between align-items-center">
+                <div class="d-flex align-items-center gap-2">
+                  {% if p.image %}
+                    <img src="{{ p.image.url }}" alt="{{ p.name }}" style="width:40px;height:40px;object-fit:cover;border-radius:8px;">
+                  {% endif %}
+                  <div>
+                    <a class="text-decoration-none fw-semibold" href="{% url 'shop:product_detail' p.slug %}">
+                      {{ p.name }}
+                    </a>
+                    <div class="small text-muted">
+                      {{ p.category.name }} • ${{ p.price }}
+                    </div>
+                  </div>
+                </div>
+
+                <span class="badge bg-secondary">Stock: {{ p.stock }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-muted mb-0">
+            No products yet.
+            <a href="{% url 'shop:product_create' %}">Add your first product</a>
+          </p>
+        {% endif %}
+      </div>
     </div>
-    <div class="col-md-6 mb-4">
-        <div class="card">
-            <div class="card-header">
-                <h5 class="mb-0">Recent Orders</h5>
-            </div>
-            <div class="card-body">
-                {% if recent_orders %}
-                <ul class="list-group list-group-flush">
-                    {% for order_data in recent_orders %}
-                    <li class="list-group-item">
-                        <strong>Order #{{ order_data.order.id }}</strong> - {{ order_data.order.created_at|date:"M d, Y" }}
-                        <ul class="mt-1 mb-0 small">
-                            {% for oi in order_data.items %}
-                            <li>{{ oi.product.name }} x {{ oi.quantity }} - ${{ oi.subtotal }}</li>
-                            {% endfor %}
-                        </ul>
-                    </li>
+  </div>
+
+  <!-- ===================== -->
+  <!-- Recent Orders -->
+  <!-- ===================== -->
+  <div class="col-md-6 mb-4">
+    <div class="card shadow-sm">
+      <div class="card-header">
+        <h5 class="mb-0">Recent Orders</h5>
+      </div>
+
+      <div class="card-body">
+        {% if recent_orders %}
+          <ul class="list-group list-group-flush">
+            {% for order_data in recent_orders %}
+              <li class="list-group-item">
+
+                <!-- Order header -->
+                <div class="d-flex justify-content-between align-items-start">
+                  <div>
+                    <div class="fw-bold">
+                      Order #{{ order_data.order.id }}
+                      <span class="text-muted fw-normal">
+                        • {{ order_data.order.created_at|date:"M d, Y - H:i" }}
+                      </span>
+                    </div>
+
+                    <!-- Buyer info -->
+                    <div class="small text-muted mt-1">
+                      <b>Buyer:</b> {{ order_data.order.first_name }} {{ order_data.order.last_name }}
+                      ({{ order_data.order.user.username }})
+                      <br>
+                      <b>Phone:</b> {{ order_data.order.phone }}
+                      <br>
+                      <b>Wilaya:</b> {{ order_data.order.wilaya }} |
+                      <b>Address:</b> {{ order_data.order.address }}
+                      <br>
+                      <b>Payment:</b> {{ order_data.order.payment_method }} |
+                      <b>Total:</b> ${{ order_data.order.total_price }}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Items -->
+                <div class="mt-3">
+                  <div class="small fw-semibold mb-2">Items for you:</div>
+                  <ul class="list-group">
+                    {% for oi in order_data.items %}
+                      <li class="list-group-item">
+
+                        <div class="d-flex justify-content-between align-items-start">
+                          <div>
+                            <div class="fw-semibold">
+                              {{ oi.product.name }}
+                            </div>
+                            <div class="small text-muted">
+                              Qty: {{ oi.quantity }} • Subtotal: ${{ oi.subtotal }}
+                            </div>
+
+                            <!-- Status -->
+                            <div class="small mt-1">
+                              <span class="badge
+                                {% if oi.status == 'pending' %} bg-warning text-dark
+                                {% elif oi.status == 'accepted' %} bg-success
+                                {% elif oi.status == 'rejected' %} bg-danger
+                                {% else %} bg-secondary
+                                {% endif %}
+                              ">
+                                {{ oi.status|capfirst }}
+                              </span>
+
+                              {% if oi.status == "rejected" and oi.seller_note %}
+                                <span class="text-danger ms-2">
+                                  Reason: {{ oi.seller_note }}
+                                </span>
+                              {% endif %}
+                            </div>
+                          </div>
+
+                          <!-- Actions -->
+                          {% if oi.status == "pending" %}
+                            <div class="d-flex flex-column gap-2">
+                              <!-- Accept -->
+                              <form method="post" action="{% url 'shop:order_item_accept' oi.id %}">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-success w-100">
+                                  Accept
+                                </button>
+                              </form>
+
+                              <!-- Reject with reason -->
+                              <form method="post" action="{% url 'shop:order_item_reject' oi.id %}">
+                                {% csrf_token %}
+                                <input type="text" name="reason" class="form-control form-control-sm mb-2"
+                                       placeholder="Reject reason (optional)">
+                                <button type="submit" class="btn btn-sm btn-danger w-100">
+                                  Reject
+                                </button>
+                              </form>
+                            </div>
+                          {% endif %}
+                        </div>
+
+                      </li>
                     {% endfor %}
-                </ul>
-                {% else %}
-                <p class="text-muted mb-0">No orders yet.</p>
-                {% endif %}
-            </div>
-        </div>
+                  </ul>
+                </div>
+
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-muted mb-0">No orders yet.</p>
+        {% endif %}
+      </div>
     </div>
+  </div>
 </div>
+
 {% endblock %}

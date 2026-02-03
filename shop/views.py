@@ -6,39 +6,73 @@ from django.db.models import Q
 from django.contrib import messages
 
 from accounts.decorators import seller_required
-from .models import Product, Category, Order
+from .models import Product, Category, Order, OrderItem
 from .forms import ProductForm, CheckoutForm
 from .services import ProductService, CartService, OrderService
 
 
+# -----------------------------
+# Helper: block sellers from buyer pages (optional but recommended)
+# -----------------------------
+def _redirect_seller_to_dashboard(request):
+    if request.user.is_authenticated and getattr(request.user, "role", "") == "seller":
+        return redirect("shop:seller_dashboard")
+    return None
+
+
 def home_view(request):
     """Home page - products grouped by category."""
+    # ✅ If you want seller never see home, keep this:
+    r = _redirect_seller_to_dashboard(request)
+    if r:
+        return r
+
     categories = Category.objects.all().order_by("name")
     q = request.GET.get("q", "")
     cat = request.GET.get("category", "")
     view_all = request.GET.get("view_all") == "1"
-    products_qs = Product.objects.filter(stock__gt=0).select_related("category", "seller").order_by("category__name", "name")
+
+    products_qs = (
+        Product.objects.filter(stock__gt=0)
+        .select_related("category", "seller")
+        .order_by("category__name", "name")
+    )
+
     if q:
         products_qs = products_qs.filter(Q(name__icontains=q) | Q(description__icontains=q))
     if cat:
         products_qs = products_qs.filter(category__slug=cat)
-    # Group products by category for main page
+
     products_by_category = {}
     for p in products_qs:
         key = (p.category.id, p.category.name, p.category.slug)
-        if key not in products_by_category:
-            products_by_category[key] = []
-        products_by_category[key].append(p)
-    # Limit to 6 per category unless view_all or single category filter
-    limit = 6 if not (view_all or cat) else 999
+        products_by_category.setdefault(key, []).append(p)
+
+    # No parentheses here (clear & safe)
+    if (not view_all) and (not cat):
+        limit = 6
+    else:
+        limit = 999
+
     for key in products_by_category:
         products_by_category[key] = products_by_category[key][:limit]
-    context = {"products_by_category": products_by_category, "categories": categories, "q": q, "cat": cat}
+
+    context = {
+        "products_by_category": products_by_category,
+        "categories": categories,
+        "q": q,
+        "cat": cat,
+        "view_all": view_all,
+    }
     return render(request, "shop/home.html", context)
 
 
 def product_detail_view(request, slug):
     """Product detail page."""
+    r = _redirect_seller_to_dashboard(request)
+    if r:
+        return r
+
     product = get_object_or_404(Product, slug=slug)
     cart_items, _ = CartService.get_cart_items(request)
     cart_count = sum(i["quantity"] for i in cart_items)
@@ -48,6 +82,10 @@ def product_detail_view(request, slug):
 @require_http_methods(["POST"])
 def cart_add_view(request, product_id):
     """Add item to cart."""
+    r = _redirect_seller_to_dashboard(request)
+    if r:
+        return r
+
     quantity = int(request.POST.get("quantity", 1))
     success, err = CartService.add_item(request, product_id, quantity)
     if success:
@@ -60,6 +98,10 @@ def cart_add_view(request, product_id):
 @require_http_methods(["POST"])
 def cart_remove_view(request, product_id):
     """Remove item from cart."""
+    r = _redirect_seller_to_dashboard(request)
+    if r:
+        return r
+
     CartService.remove_item(request, product_id)
     messages.success(request, "Removed from cart.")
     return redirect("shop:cart")
@@ -68,6 +110,10 @@ def cart_remove_view(request, product_id):
 @require_http_methods(["POST"])
 def cart_update_view(request, product_id):
     """Update cart item quantity."""
+    r = _redirect_seller_to_dashboard(request)
+    if r:
+        return r
+
     quantity = int(request.POST.get("quantity", 1))
     success, err = CartService.update_quantity(request, product_id, quantity)
     if not success:
@@ -77,6 +123,10 @@ def cart_update_view(request, product_id):
 
 def cart_view(request):
     """View cart with totals."""
+    r = _redirect_seller_to_dashboard(request)
+    if r:
+        return r
+
     cart_items, total = CartService.get_cart_items(request)
     cart_count = sum(i["quantity"] for i in cart_items)
     return render(request, "shop/cart.html", {"cart_items": cart_items, "total": total, "cart_count": cart_count})
@@ -86,10 +136,15 @@ def cart_view(request):
 @require_http_methods(["GET", "POST"])
 def checkout_view(request):
     """Checkout - collect buyer info, create order."""
+    r = _redirect_seller_to_dashboard(request)
+    if r:
+        return r
+
     cart_items, total = CartService.get_cart_items(request)
     if not cart_items:
         messages.warning(request, "Your cart is empty.")
         return redirect("shop:home")
+
     if request.method == "POST":
         form = CheckoutForm(request.POST)
         order, err = OrderService.process_checkout(request, form)
@@ -97,45 +152,106 @@ def checkout_view(request):
             return redirect("shop:order_success", order_id=order.id)
         messages.error(request, err or "Checkout failed.")
     else:
+        # ✅ safer: user may not have phone field
         form = CheckoutForm(initial={
             "first_name": request.user.first_name or "",
             "last_name": request.user.last_name or "",
-            "phone": request.user.phone or "",
+            "phone": getattr(request.user, "phone", "") or "",
         })
+
     cart_count = sum(i["quantity"] for i in cart_items)
     return render(request, "shop/checkout.html", {
-        "form": form, "cart_items": cart_items, "total": total, "cart_count": cart_count
+        "form": form,
+        "cart_items": cart_items,
+        "total": total,
+        "cart_count": cart_count
     })
 
 
 @login_required
 def order_success_view(request, order_id):
     """Order confirmation page."""
+    r = _redirect_seller_to_dashboard(request)
+    if r:
+        return r
+
     order = get_object_or_404(Order, id=order_id, user=request.user)
     return render(request, "shop/order_success.html", {"order": order})
 
 
+# -----------------------------
+# Seller Dashboard
+# -----------------------------
 @login_required
 @seller_required
 def seller_dashboard_view(request):
-    """Seller dashboard - products, recent orders."""
-    from .models import OrderItem
+    """Seller dashboard - products, recent orders with buyer info."""
     products = Product.objects.filter(seller=request.user).select_related("category")
-    order_items = OrderItem.objects.filter(seller=request.user).select_related(
-        "order", "product"
-    ).order_by("-order__created_at")[:50]
+
+    order_items = (
+        OrderItem.objects.filter(seller=request.user)
+        .select_related("order", "order__user", "product")
+        .order_by("-order__created_at")[:50]
+    )
+
     orders_by_id = {}
     for oi in order_items:
         oid = oi.order_id
         if oid not in orders_by_id:
             orders_by_id[oid] = {"order": oi.order, "items": []}
         orders_by_id[oid]["items"].append(oi)
+
     recent_orders = list(orders_by_id.values())
+
     return render(request, "shop/seller_dashboard.html", {
-        "products": products, "recent_orders": recent_orders
+        "products": products,
+        "recent_orders": recent_orders
     })
 
 
+# -----------------------------
+# Seller Accept / Reject order item
+# -----------------------------
+@login_required
+@seller_required
+@require_http_methods(["POST"])
+def order_item_accept_view(request, item_id):
+    """Seller accepts an order item (only own items)."""
+    oi = get_object_or_404(OrderItem, id=item_id, seller=request.user)
+
+    # You must add status field in OrderItem model (pending/accepted/rejected)
+    oi.status = "accepted"
+    oi.seller_note = ""
+    oi.save(update_fields=["status", "seller_note"])
+
+    messages.success(request, f"Accepted: {oi.product.name}")
+    return redirect("shop:seller_dashboard")
+
+
+@login_required
+@seller_required
+@require_http_methods(["POST"])
+def order_item_reject_view(request, item_id):
+    """Seller rejects an order item (only own items)."""
+    oi = get_object_or_404(OrderItem, id=item_id, seller=request.user)
+
+    reason = request.POST.get("reason", "").strip()
+
+    oi.status = "rejected"
+    oi.seller_note = reason[:255]
+    oi.save(update_fields=["status", "seller_note"])
+
+    # Optional: restock when rejected
+    oi.product.stock += oi.quantity
+    oi.product.save(update_fields=["stock"])
+
+    messages.warning(request, f"Rejected: {oi.product.name}")
+    return redirect("shop:seller_dashboard")
+
+
+# -----------------------------
+# Product CRUD (Seller)
+# -----------------------------
 @login_required
 @seller_required
 @require_http_methods(["GET", "POST"])
@@ -145,9 +261,12 @@ def product_create_view(request):
         form = ProductForm(request.POST, request.FILES)
         if form.is_valid():
             product = ProductService.create_product(form, request.user)
+            messages.success(request, "Product created ✅")
             return redirect("shop:product_detail", slug=product.slug)
+        messages.error(request, "Please fix the errors.")
     else:
         form = ProductForm()
+
     return render(request, "shop/product_form.html", {"form": form, "title": "Add Product"})
 
 
@@ -158,14 +277,19 @@ def product_edit_view(request, slug):
     """Edit product - seller only (own products)."""
     product = get_object_or_404(Product, slug=slug)
     if product.seller != request.user and not request.user.is_admin_role():
+        messages.error(request, "You cannot edit this product.")
         return redirect("shop:home")
+
     if request.method == "POST":
         form = ProductForm(request.POST, request.FILES, instance=product)
         if form.is_valid():
             form.save()
+            messages.success(request, "Product updated ✅")
             return redirect("shop:product_detail", slug=product.slug)
+        messages.error(request, "Please fix the errors.")
     else:
         form = ProductForm(instance=product)
+
     return render(request, "shop/product_form.html", {"form": form, "title": "Edit Product"})
 
 
@@ -176,6 +300,9 @@ def product_delete_view(request, slug):
     """Delete product - seller only."""
     product = get_object_or_404(Product, slug=slug)
     if product.seller != request.user and not request.user.is_admin_role():
+        messages.error(request, "You cannot delete this product.")
         return redirect("shop:home")
+
     product.delete()
+    messages.success(request, "Product deleted ✅")
     return redirect("shop:home")

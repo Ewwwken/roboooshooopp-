@@ -73,7 +73,17 @@ class Order(models.Model):
 
 
 class OrderItem(models.Model):
-    """Order item - product, seller, quantity, price."""
+    """Order item - product, seller, quantity, price, status."""
+    STATUS_PENDING = "pending"
+    STATUS_ACCEPTED = "accepted"
+    STATUS_REJECTED = "rejected"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_ACCEPTED, "Accepted"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="items")
     product = models.ForeignKey(Product, on_delete=models.CASCADE)
     seller = models.ForeignKey(
@@ -84,6 +94,12 @@ class OrderItem(models.Model):
     quantity = models.PositiveIntegerField()
     price = models.DecimalField(max_digits=10, decimal_places=2)
 
+    # ✅ NEW:
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    seller_note = models.CharField(max_length=255, blank=True)  # optional reason for reject
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
     def subtotal(self):
         return self.quantity * self.price
 
